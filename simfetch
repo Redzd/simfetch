@@ -6,14 +6,21 @@
 #version: 1.2
 
 
-# Fetch Operating Sytem (like windows, mint, ubuntu etc.)
-OS=$(grep '^PRETTY_NAME=' /etc/os-release | cut -d '"' -f 2 )
+# PRETTY_NAME may be unquoted or wrapped in single or double quotes.
+OS=$(sed -n 's/^PRETTY_NAME=//p' /etc/os-release 2>/dev/null)
+case "$OS" in
+    \"*\"|\'*\') OS=${OS:1:-1} ;;
+esac
 # Fetch kernel version (like NT or linux)
 KERNEL=$(uname -r)
 #fetch the computr host name
 HOST=$(hostname)
-#fethc the cpu like intel
-CPU=$(grep -m 1 "model name" /proc/cpuinfo | cut -d ':' -f 2 | xargs)
+# Some architectures report Processor or Hardware instead of model name.
+CPU=$(awk '
+    sub(/^model name[[:space:]]*:[[:space:]]*/, "") && NF { cpu = $0; exit }
+    !cpu && sub(/^(Processor|Hardware)[[:space:]]*:[[:space:]]*/, "") { cpu = $0 }
+    END { print cpu }
+' /proc/cpuinfo 2>/dev/null)
 #fetch the ram usage
 read TOTAL USED < <(free -h | awk '/Mem:/ {print $2, $3}')
 #fetch the DE (like xfce,kde, GNOME... and cinnamon)
@@ -24,8 +31,16 @@ SHELL_NAME=$(basename "$SHELL")
 ARCH=$(uname -m)
 #uptime fetch
 UPTIME=$(uptime -p)
-#fetch the gpu like intel graphic
-GPU=$(lspci | grep -Ei 'VGA|3D|Display' | head -n 1 | cut -d ':' -f 3- | sed 's/^ *//')
+# Keep multiple display adapters on a single line beside the logo.
+GPU=""
+if command -v lspci >/dev/null 2>&1; then
+    GPU=$(lspci 2>/dev/null | awk '
+        sub(/^[^[:space:]]+[[:space:]]+(VGA( compatible)?|3D|Display) controller:[[:space:]]*/, "") && NF {
+            printf "%s%s", sep, $0
+            sep = ", "
+        }
+    ')
+fi
 #logo! the fun and the hated part for me
 LOGO=$(cat << 'EOF'
     .--.
@@ -44,12 +59,12 @@ mapfile -t LOGO_LINES <<< "$LOGO"
 
 #store the system in proper way
 INFO=(
-		"OS: $OS"
+		"OS: ${OS:-unknown}"
 		"DE: $DE"
 		"Kernel: $KERNEL"
 		"Host: $HOST"
-		"CPU: $CPU"
-		"GPU: $GPU"
+		"CPU: ${CPU:-unknown}"
+		"GPU: ${GPU:-unknown}"
 		"ARCH: $ARCH"
 		"RAM: $USED / $TOTAL"
 		"Shell: $SHELL_NAME"
